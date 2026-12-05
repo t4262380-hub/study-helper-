@@ -112,7 +112,24 @@ async function call(input,o,json){
 const sample=(i,o)=>call(i,o,false);
 sample.json=async(i,o)=>{const r=await call(i,o,true);return JSON.parse(r.text.replace(/```json|```/g,'').trim())};
 sample.limits=async()=>({images:true});
-window.claude={use:async n=>n==='sample'?sample:null};
+const SR=()=>window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.SpeechRecognition;
+function makeDict(){
+ let pc=()=>{},fc=()=>{},sc=()=>{},last='',on=false;
+ function done(){if(!on)return;on=false;if(last)fc({text:last});last='';sc({state:'idle',reason:'stopped'})}
+ return {onPartial:f=>{pc=f},onFinal:f=>{fc=f},onState:f=>{sc=f},
+  async start(){
+   const s=SR();const av=await s.available();if(!av.available)throw {code:'unavailable',message:'на телефоне нет службы распознавания речи Google'};
+   let p=await s.checkPermissions();if(p.speechRecognition!=='granted')p=await s.requestPermissions();
+   if(p.speechRecognition!=='granted')throw {code:'not_granted',message:'нет доступа к микрофону. Разреши его в настройках приложения'};
+   await s.removeAllListeners();last='';
+   await s.addListener('partialResults',e=>{const t=e&&e.matches&&e.matches[0];if(t){last=t;pc({text:t})}});
+   await s.addListener('listeningState',e=>{if(e&&e.status==='stopped')done()});
+   on=true;sc({state:'listening'});
+   s.start({language:'ru-RU',maxResults:1,partialResults:true,popup:false}).then(r=>{if(r&&r.matches&&r.matches[0])last=r.matches[0];done()}).catch(()=>done());
+  },
+  async stop(){try{await SR().stop()}catch(e){}done()}};
+}
+window.claude={use:async n=>n==='sample'?sample:(n==='dictation'&&window.NATIVE&&SR()?makeDict():null)};
 if(window.NATIVE){
  function N(t,o){const l=LN();if(l)l.schedule({notifications:[{id:999,title:t,body:(o||{}).body||'',schedule:{at:new Date(Date.now()+700)}}]})}
  N.permission='granted';N.requestPermission=async()=>{try{await LN().requestPermissions()}catch(e){}return 'granted'};
@@ -185,7 +202,7 @@ claude.use('dictation').then(d=>{dict=d;if(!d)return;
 $('#mic').onclick=async()=>{
  if(!dict){note('Голосовой ввод здесь недоступен. Нажми на микрофон на клавиатуре телефона.');return}
  if($('#mic').classList.contains('rec')){await dict.stop();return}
- base=$('#inp').value.trim();try{await dict.start()}catch(e){}};
+ base=$('#inp').value.trim();try{await dict.start()}catch(e){note('Голосовой ввод: '+((e&&(e.message||e.code))||e))}};
 $('#inp').oninput=e=>{e.target.style.height='auto';e.target.style.height=Math.min(120,e.target.scrollHeight)+'px'};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>ask(c.dataset.q));
 /* tabs */
