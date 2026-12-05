@@ -97,20 +97,24 @@ async function call(input,o,json){
  const msgs=typeof input==='string'?[{role:'user',content:input}]:input;
  const contents=msgs.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
  if(o.images&&o.images.length){const p=contents[contents.length-1].parts;for(const im of o.images)p.push({inlineData:{mimeType:im.type||'image/jpeg',data:await b64(im)}})}
- const body={contents};
  let r,errTxt='';
- for(const mdl of ['gemini-2.5-flash','gemini-2.0-flash','gemini-flash-latest']){
-  try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+mdl+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw {code:'net',message:'нет связи с Google: '+e}}
+ for(const mdl of ['gemini-2.5-flash','gemini-2.5-flash-lite','gemini-2.0-flash','gemini-flash-latest']){
+  const body={contents};
+  if(/2\.5-flash$/.test(mdl))body.generationConfig={thinkingConfig:{thinkingBudget:0}};
+  try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+mdl+':streamGenerateContent?alt=sse&key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){throw {code:'net',message:'нет связи с Google: '+e}}
   if(r.ok)break;
   errTxt=mdl+' '+r.status+' '+(await r.text()).slice(0,250);
   if(/location is not supported/i.test(errTxt))throw {code:'region',message:'Gemini не работает из твоей страны. Включи VPN (США или Германия), добавь это приложение в VPN и повтори.'};
   if(/API_KEY_INVALID|API key not valid/i.test(errTxt)){localStorage.removeItem('gkey');throw {code:'key',message:'Ключ не подошёл. Нажми 🔑 вверху и вставь ключ заново.'}}
-  if(r.status!==404&&r.status!==429&&r.status!==503)break;
+  if(r.status!==404&&r.status!==429&&r.status!==503&&r.status!==400)break;
  }
  if(!r.ok)throw {code:'error',message:r.status===429?'Дневной лимит Gemini закончился. Попробуй позже.':errTxt}
- const d=await r.json();const text=((((d.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.text||'').join('');
+ const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
+ for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
+  let n;while((n=buf.indexOf('\n'))>=0){const line=buf.slice(0,n).trim();buf=buf.slice(n+1);
+   if(line.indexOf('data:')===0){try{const d=JSON.parse(line.slice(5));text+=((((d.candidates||[])[0]||{}).content||{}).parts||[]).map(p=>p.text||'').join('');if(o.onText)o.onText({text:text,delta:''})}catch(e){}}}}
  if(!text)throw {code:'empty',message:'пустой ответ, попробуй ещё раз'};
- if(o.onText)o.onText({text:text,delta:text});return {text:text,truncated:false}}
+ return {text:text,truncated:false}}
 const sample=(i,o)=>call(i,o,false);
 sample.json=async(i,o)=>{const r=await call(i,o,true),t=r.text,a=t.indexOf('{'),b=t.lastIndexOf('}');return JSON.parse(t.slice(a,b+1))};
 sample.limits=async()=>({images:true});
