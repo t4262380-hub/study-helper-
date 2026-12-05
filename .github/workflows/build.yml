@@ -15,7 +15,14 @@ jobs:
       - run: |
           sed -i '/<application/i <uses-permission android:name="android.permission.CAMERA" />\n<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />' android/app/src/main/AndroidManifest.xml
       - run: npx cap sync android
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - name: Build with retries
+        run: |
+          cd android && chmod +x gradlew
+          for i in 1 2 3 4 5; do
+            ./gradlew assembleDebug --no-daemon && break
+            echo "Retry $i"; sleep 90
+          done
+          test -f app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: study-helper-apk
